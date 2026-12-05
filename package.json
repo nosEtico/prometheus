@@ -1,0 +1,13 @@
+{
+  "name": "prometheus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Plataforma multiagente de IA para planejar, implementar, verificar e otimizar software.",
+  "type": "module",
+  "bin": { "prometheus": "bin/prometheus.js" },
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "license": "UNLICENSED"
+}
