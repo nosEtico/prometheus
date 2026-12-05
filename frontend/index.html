@@ -29,6 +29,8 @@ body::after{content:"";position:fixed;left:0;right:0;height:120px;top:-120px;poi
 .centro canvas{position:absolute;inset:0;width:100%;height:100%}
 .estado{position:relative;font-size:13px;letter-spacing:.36em;color:#fff;text-shadow:0 0 12px rgba(var(--ciano),.9);padding-top:calc(min(40vw,300px)*.62)}
 body[data-estado="bloqueado"] .estado{color:rgb(var(--alerta));text-shadow:0 0 12px rgba(var(--alerta),.9)}
+.legenda{position:absolute;left:8px;right:8px;bottom:6px;text-align:center;font-size:clamp(14px,3.6vw,17px);line-height:1.5;color:#eaffff;min-height:3em;text-shadow:0 0 10px rgba(var(--ciano),.5)}
+body[data-estado="falando"] .estado{color:#fff;text-shadow:0 0 18px rgba(var(--ciano),1)}
 .log{list-style:none;max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;scrollbar-width:thin;scrollbar-color:rgba(var(--ciano),.3) transparent}
 .log li{padding-left:10px;border-left:2px solid rgba(var(--ciano),.35)}
 .log li.voce{border-color:rgba(var(--azul),.9);color:#bcd9ff}
@@ -85,6 +87,7 @@ body.bloqueado .sistema{filter:blur(6px) saturate(.6)}
 <section class="centro" aria-label="Núcleo">
 <canvas id="orbe" aria-hidden="true"></canvas>
 <p id="estado" class="estado" role="status" aria-live="polite">EM ESPERA</p>
+<p id="legenda" class="legenda" aria-live="polite"></p>
 </section>
 <aside class="painel direita" aria-label="Registro da conversa">
 <ol id="log" class="log"></ol>
@@ -117,6 +120,7 @@ const $ = (s) => document.querySelector(s);
 const estado = { ativo: false, bloqueado: false, falando: false, pausado: true };
 const CHAVE_ADM = 'prometheus-adm';
 let rec = null;
+let rodando = false;
 let vozes = [];
 let contexto = null;
 let saidaMusica = null;
@@ -185,26 +189,50 @@ if ('speechSynthesis' in window) {
   speechSynthesis.onvoiceschanged = carregarVozes;
 }
 
+let avisoVoz = false;
+
 function falar(texto) {
   return new Promise((resolver) => {
-    if (!('speechSynthesis' in window)) { resolver(); return; }
+    $('#legenda').textContent = texto;
+    if (!('speechSynthesis' in window)) {
+      registrar('sistema', 'Síntese de voz indisponível neste navegador.');
+      resolver();
+      return;
+    }
     pausarVoz();
     estado.falando = true;
     atualizarEstado();
     const u = new SpeechSynthesisUtterance(texto);
     u.lang = 'pt-BR';
-    u.rate = 1.02;
+    u.rate = 1;
     u.pitch = 0.95;
-    const voz = vozes.find((v) => v.lang.toLowerCase().startsWith('pt'));
-    if (voz) u.voice = voz;
-    const fim = () => {
+    u.volume = 1;
+    const voz = vozes.find((v) => v.lang.toLowerCase().replace('_', '-').startsWith('pt'));
+    if (voz) {
+      u.voice = voz;
+    } else if (!avisoVoz && vozes.length) {
+      avisoVoz = true;
+      registrar('sistema', 'Voz em português não instalada. Instale a voz pt-BR nas configurações de síntese de fala do aparelho.');
+    }
+    let feito = false;
+    let vigia = null;
+    const fim = (erro) => {
+      if (feito) return;
+      feito = true;
+      clearTimeout(vigia);
+      if (erro && erro.error && erro.error !== 'interrupted' && erro.error !== 'canceled') {
+        registrar('sistema', 'Não consegui falar neste aparelho: ' + erro.error + '.');
+      }
       estado.falando = false;
       atualizarEstado();
       if (!estado.bloqueado) retomarVoz();
       resolver();
     };
-    u.onend = fim;
+    u.onend = () => fim();
     u.onerror = fim;
+    vigia = setTimeout(() => fim(), Math.max(5000, texto.length * 130));
+    speechSynthesis.cancel();
+    speechSynthesis.resume();
     speechSynthesis.speak(u);
   });
 }
@@ -221,8 +249,10 @@ function iniciarVoz() {
     const texto = e.results[e.results.length - 1][0].transcript.trim();
     if (texto) processar(texto);
   };
+  rec.onstart = () => { rodando = true; };
   rec.onend = () => {
-    if (!estado.pausado && !estado.bloqueado) setTimeout(() => { try { rec.start(); } catch (_) {} }, 250);
+    rodando = false;
+    if (!estado.pausado && !estado.bloqueado) setTimeout(() => { if (!rodando) try { rec.start(); } catch (_) {} }, 250);
   };
   rec.onerror = (e) => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
@@ -244,7 +274,9 @@ function pausarVoz() {
 function retomarVoz() {
   if (!rec || estado.bloqueado || !estado.ativo) return;
   estado.pausado = false;
-  try { rec.start(); } catch (_) {}
+  if (!rodando) {
+    try { rec.start(); } catch (_) {}
+  }
   atualizarEstado();
 }
 
@@ -401,6 +433,9 @@ function iniciar() {
   if (estado.ativo) return;
   estado.ativo = true;
   $('#iniciar').hidden = true;
+  if ('speechSynthesis' in window) {
+    speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+  }
   iniciarVoz();
   tocarMusica();
   falar('Sistema online. Estou ouvindo.');
