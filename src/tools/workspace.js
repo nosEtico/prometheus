@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 
 export class WorkspaceError extends Error {
   constructor(message) {
@@ -10,7 +11,7 @@ export class WorkspaceError extends Error {
 }
 
 const COMANDOS_PERMITIDOS = {
-  'node-check': { exe: process.execPath, args: (arquivo) => ['--experimental-default-type=module', '--check', arquivo] },
+  'node-check': { exe: process.execPath, args: (arquivo) => ['--check', arquivo] },
   'node-test': { exe: process.execPath, args: () => ['--test'] },
 };
 
@@ -84,16 +85,25 @@ export class Workspace {
     const comando = COMANDOS_PERMITIDOS[nomeComando];
     if (!comando) throw new WorkspaceError(`comando não permitido: ${nomeComando}`);
     const arquivosAbs = argumentos.map((a) => this.resolver(a));
-    const args = comando.args(...arquivosAbs);
     const inicio = Date.now();
+    let temporario = null;
+    let args = comando.args(...arquivosAbs);
+    if (nomeComando === 'node-check') {
+      // Cópia .mjs: força a leitura como ESM em qualquer versão do Node, sem flags.
+      temporario = await fs.mkdtemp(path.join(os.tmpdir(), 'prometheus-check-'));
+      const copia = path.join(temporario, 'verificar.mjs');
+      await fs.copyFile(arquivosAbs[0], copia);
+      args = ['--check', copia];
+    }
     return new Promise((resolve) => {
       const processo = spawn(comando.exe, args, { cwd: this.raiz, shell: false, env: { PATH: process.env.PATH || '' } });
       let saida = '';
       const limpar = setTimeout(() => processo.kill('SIGKILL'), this.timeoutMs);
       processo.stdout.on('data', (d) => { saida += d; });
       processo.stderr.on('data', (d) => { saida += d; });
-      processo.on('close', (codigo) => {
+      processo.on('close', async (codigo) => {
         clearTimeout(limpar);
+        if (temporario) await fs.rm(temporario, { recursive: true, force: true });
         resolve({
           comando: nomeComando,
           argumentos,
