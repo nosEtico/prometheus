@@ -18,6 +18,7 @@ export const ARCHITECT = new Agent({
   responsabilidades: [
     'Definir os arquivos a criar, com caminho relativo ao workspace.',
     'Definir os arquivos de teste, sempre dentro de test/.',
+    'Usar somente JavaScript ESM (.js). Nunca Python ou outra linguagem.',
     'Ordenar os passos de forma que cada um possa ser verificado.',
   ],
   contrato: '{"arquivos":[{"caminho":"string","papel":"string"}],"testes":["string"],"passos":["string"]}',
@@ -40,6 +41,7 @@ export const ENGINEER = new Agent({
   responsabilidades: [
     'Escrever o conteúdo completo de cada arquivo solicitado.',
     'Usar apenas dependências nativas do Node.js.',
+    'Escrever somente JavaScript ESM (.js) ou JSON/Markdown. Nunca Python ou outra linguagem.',
     'Não escrever fora dos caminhos recebidos.',
   ],
   contrato: '{"arquivos":[{"caminho":"string","conteudo":"string"}]}',
@@ -48,6 +50,9 @@ export const ENGINEER = new Agent({
     for (const a of saida.arquivos) {
       if (typeof a.caminho !== 'string' || typeof a.conteudo !== 'string') {
         throw new AgentOutputError('ENGINEER', 'cada arquivo precisa de caminho e conteudo em texto');
+      }
+      if (!/\.(js|json|md)$/.test(a.caminho)) {
+        throw new AgentOutputError('ENGINEER', `extensão não suportada: ${a.caminho}`);
       }
     }
   },
@@ -70,7 +75,7 @@ export const TESTER = new Agent({
   papel: 'Escrever testes automatizados com node:test para os arquivos produzidos.',
   responsabilidades: [
     'Escrever testes somente dentro de test/.',
-    'Usar apenas node:test e node:assert.',
+    'Usar apenas node:test e node:assert, em JavaScript ESM (.test.js).',
     'Cobrir o comportamento descrito no plano, não detalhes internos.',
   ],
   contrato: '{"arquivos":[{"caminho":"test/....test.js","conteudo":"string"}]}',

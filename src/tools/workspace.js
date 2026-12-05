@@ -12,7 +12,7 @@ export class WorkspaceError extends Error {
 
 const COMANDOS_PERMITIDOS = {
   'node-check': { exe: process.execPath, args: (arquivo) => ['--check', arquivo] },
-  'node-test': { exe: process.execPath, args: () => ['--test'] },
+  'node-run': { exe: process.execPath, args: (arquivo) => [arquivo] },
 };
 
 export class Workspace {

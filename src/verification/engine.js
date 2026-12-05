@@ -1,4 +1,17 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+
 const agora = () => new Date().toISOString();
+
+async function listarTestes(raiz) {
+  try {
+    const nomes = await fs.readdir(path.join(raiz, 'test'));
+    return nomes.filter((n) => n.endsWith('.test.js')).sort().map((n) => path.join('test', n));
+  } catch (erro) {
+    if (erro.code === 'ENOENT') return [];
+    throw erro;
+  }
+}
 
 export class VerificationEngine {
   constructor({ workspace, memory = null }) {
@@ -26,10 +39,16 @@ export class VerificationEngine {
     }
 
     if (testes) {
-      const r = await this.workspace.executar('node-test');
-      const ok = r.codigoSaida === 0;
-      evidencias.push({ tipo: 'testes', alvo: 'node --test', ok, codigoSaida: r.codigoSaida, saida: r.saida, duracaoMs: r.duracaoMs, em: agora() });
-      if (!ok) problemas.push('testes falharam');
+      const arquivosTeste = await listarTestes(this.workspace.raiz);
+      if (arquivosTeste.length === 0) {
+        problemas.push('nenhum teste encontrado em test/');
+      }
+      for (const arquivo of arquivosTeste) {
+        const r = await this.workspace.executar('node-run', [arquivo]);
+        const ok = r.codigoSaida === 0;
+        evidencias.push({ tipo: 'testes', alvo: arquivo, ok, codigoSaida: r.codigoSaida, saida: r.saida, duracaoMs: r.duracaoMs, em: agora() });
+        if (!ok) problemas.push(`testes falharam em ${arquivo}`);
+      }
     }
 
     const aprovado = problemas.length === 0 && evidencias.length > 0;
