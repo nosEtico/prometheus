@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#02050b">
+<title>PROMETHEUS</title>
+<style>
+:root{--ciano:95,243,255;--azul:43,123,255;--alerta:255,93,108;--texto:#d8f6ff;--fundo:#02050b;--painel:rgba(6,18,38,.62);--linha:rgba(95,243,255,.22)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:radial-gradient(ellipse at 50% 35%,#0b2a5e 0%,#050c1c 48%,#02050b 100%);color:var(--texto);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(rgba(var(--ciano),.05) 1px,transparent 1px),linear-gradient(90deg,rgba(var(--ciano),.05) 1px,transparent 1px);background-size:44px 44px;mask-image:radial-gradient(ellipse at center,#000 30%,transparent 75%)}
+body::after{content:"";position:fixed;left:0;right:0;height:120px;top:-120px;pointer-events:none;background:linear-gradient(transparent,rgba(var(--ciano),.07),transparent);animation:varredura 6s linear infinite}
+@keyframes varredura{to{transform:translateY(calc(100vh + 240px))}}
+.sistema{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto;gap:10px;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 14px);transition:filter .4s}
+.topo{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.topo h1{font-size:clamp(18px,4vw,26px);letter-spacing:.42em;font-weight:600;color:#eaffff;text-shadow:0 0 18px rgba(var(--ciano),.55)}
+.topo .meta{text-align:right;font-size:12px;line-height:1.5;color:rgba(var(--ciano),.8)}
+.topo time{font-size:clamp(20px,5vw,30px);color:#fff;letter-spacing:.08em}
+.palco{display:flex;flex-direction:column;gap:12px;min-height:0}
+.painel{background:var(--painel);border:1px solid var(--linha);border-radius:14px;padding:12px 14px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);position:relative}
+.painel::before{content:"";position:absolute;inset:-1px;border-radius:14px;padding:1px;background:linear-gradient(140deg,rgba(var(--ciano),.7),transparent 38%,transparent 62%,rgba(var(--azul),.6));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.telemetria{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 10px}
+.telemetria div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.telemetria dt{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:rgba(var(--ciano),.65)}
+.telemetria dd{font-size:13px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.centro{position:relative;flex:1;min-height:260px;display:grid;place-items:center}
+.centro canvas{position:absolute;inset:0;width:100%;height:100%}
+.estado{position:relative;font-size:13px;letter-spacing:.36em;color:#fff;text-shadow:0 0 12px rgba(var(--ciano),.9);padding-top:calc(min(40vw,300px)*.62)}
+body[data-estado="bloqueado"] .estado{color:rgb(var(--alerta));text-shadow:0 0 12px rgba(var(--alerta),.9)}
+.log{list-style:none;max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;scrollbar-width:thin;scrollbar-color:rgba(var(--ciano),.3) transparent}
+.log li{padding-left:10px;border-left:2px solid rgba(var(--ciano),.35)}
+.log li.voce{border-color:rgba(var(--azul),.9);color:#bcd9ff}
+.log li.prometheus{border-color:rgba(var(--ciano),.9)}
+.log li.aviso{border-color:rgba(var(--alerta),.7);color:#ffc2c8}
+.log b{display:block;font-size:10px;letter-spacing:.2em;font-weight:600;color:rgba(var(--ciano),.75);margin-bottom:2px}
+.entrada input{width:100%;background:rgba(3,10,22,.8);border:1px solid var(--linha);border-radius:999px;color:#fff;font:inherit;font-size:15px;padding:14px 18px;outline:none}
+.entrada input::placeholder{color:rgba(var(--ciano),.45)}
+.entrada input:focus{border-color:rgba(var(--ciano),.7);box-shadow:0 0 0 3px rgba(var(--ciano),.12)}
+.cobertura{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:rgba(2,5,11,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);cursor:pointer}
+.cobertura[hidden]{display:none}
+.cobertura h2{font-size:clamp(22px,6vw,34px);letter-spacing:.38em;color:#fff;text-shadow:0 0 22px rgba(var(--ciano),.7)}
+.cobertura p{font-size:14px;color:rgba(var(--ciano),.85);max-width:34ch;line-height:1.5}
+.alerta{cursor:default;background:radial-gradient(circle at 50% 40%,rgba(120,10,30,.45),rgba(2,5,11,.94) 65%)}
+.alerta h2{color:rgb(var(--alerta));text-shadow:0 0 22px rgba(var(--alerta),.8)}
+.alerta p{color:#ffd0d6}
+.camera{width:min(72vw,300px);aspect-ratio:4/3;object-fit:cover;border-radius:16px;border:1px solid rgba(var(--alerta),.6);box-shadow:0 0 40px rgba(var(--alerta),.35);transform:scaleX(-1);background:#05080f}
+.acoes{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:4px}
+.acoes button{font:inherit;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#eaffff;background:rgba(var(--azul),.25);border:1px solid rgba(var(--ciano),.6);border-radius:999px;padding:12px 20px;cursor:pointer}
+.acoes button:focus-visible{outline:2px solid rgba(var(--ciano),.9);outline-offset:3px}
+.acoes button:active{transform:scale(.97)}
+.acoes button:nth-child(2){border-color:rgba(var(--ciano),.25);background:transparent;color:rgba(var(--ciano),.8)}
+body.bloqueado .sistema{filter:blur(6px) saturate(.6)}
+@media (min-width:900px){
+.palco{display:grid;grid-template-columns:260px 1fr 300px;grid-template-rows:1fr}
+.centro{min-height:0}
+.log{max-height:none;flex:1}
+.painel.direita{display:flex;flex-direction:column}
+.telemetria{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){body::after{animation:none}}
+</style>
+</head>
+<body data-estado="espera">
+<div id="sistema" class="sistema">
+<header class="topo">
+<h1>PROMETHEUS</h1>
+<div class="meta">
+<p id="data"></p>
+</div>
+<time id="relogio" datetime=""></time>
+</header>
+<main class="palco">
+<aside class="painel" aria-label="Telemetria">
+<dl class="telemetria">
+<div><dt>Conexão</dt><dd id="online">—</dd></div>
+<div><dt>Bateria</dt><dd id="bateria">—</dd></div>
+<div><dt>Memória</dt><dd id="memoria">—</dd></div>
+<div><dt>Núcleos</dt><dd id="nucleos">—</dd></div>
+<div><dt>Tela</dt><dd id="tela">—</dd></div>
+<div><dt>Música</dt><dd id="musica">Desligada</dd></div>
+</dl>
+</aside>
+<section class="centro" aria-label="Núcleo">
+<canvas id="orbe" aria-hidden="true"></canvas>
+<p id="estado" class="estado" role="status" aria-live="polite">EM ESPERA</p>
+</section>
+<aside class="painel direita" aria-label="Registro da conversa">
+<ol id="log" class="log"></ol>
+</aside>
+</main>
+<form id="entrada" class="entrada">
+<input id="campo" type="text" placeholder="Fale ou digite um comando" aria-label="Mensagem" enterkeyhint="send" autocomplete="off">
+</form>
+</div>
+
+<section id="iniciar" class="cobertura" aria-label="Ativação">
+<h2>PROMETHEUS</h2>
+<p>Toque na tela para ativar a voz e a música de fundo.</p>
+</section>
+
+<section id="sentinela" class="cobertura alerta" role="alertdialog" aria-modal="true" aria-labelledby="sentTitulo" hidden>
+<video id="camera" class="camera" autoplay muted playsinline></video>
+<h2 id="sentTitulo">SENTINELA ATIVA</h2>
+<p id="camStatus">Iniciando câmera</p>
+<p id="sentinelaMsg"></p>
+<div class="acoes">
+<button id="verificar" type="button">Verificar ADM</button>
+<button id="cadastrar" type="button">Cadastrar ADM</button>
+</div>
+</section>
+
+<script>
+(() => {
+const $ = (s) => document.querySelector(s);
+const estado = { ativo: false, bloqueado: false, falando: false, pausado: true };
+const CHAVE_ADM = 'prometheus-adm';
+let rec = null;
+let vozes = [];
+let contexto = null;
+let saidaMusica = null;
+let analisador = null;
+let timerAcordes = null;
+let fluxo = null;
+const dadosFrequencia = new Uint8Array(128);
+
+const log = $('#log');
+const campo = $('#campo');
+const sent = $('#sentinela');
+const video = $('#camera');
+const sistema = $('#sistema');
+
+const normalizar = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+const horaAgora = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const dataHoje = () => new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const deB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const aleatorio = (n) => crypto.getRandomValues(new Uint8Array(n));
+
+const lerADM = () => {
+  try { return JSON.parse(localStorage.getItem(CHAVE_ADM)); } catch (_) { return null; }
+};
+const salvarADM = (dados) => {
+  try { localStorage.setItem(CHAVE_ADM, JSON.stringify(dados)); return true; } catch (_) { return false; }
+};
+
+function registrar(quem, texto) {
+  const li = document.createElement('li');
+  li.className = quem === 'sistema' ? 'aviso' : quem;
+  const titulo = document.createElement('b');
+  titulo.textContent = quem === 'voce' ? 'VOCÊ' : quem === 'prometheus' ? 'PROMETHEUS' : 'SISTEMA';
+  li.append(titulo, document.createTextNode(texto));
+  log.append(li);
+  while (log.children.length > 60) log.firstElementChild.remove();
+  log.scrollTop = log.scrollHeight;
+}
+
+function atualizarEstado() {
+  const texto = estado.bloqueado ? 'BLOQUEADO' : estado.falando ? 'FALANDO' : estado.ativo && !estado.pausado ? 'OUVINDO' : 'EM ESPERA';
+  $('#estado').textContent = texto;
+  document.body.dataset.estado = estado.bloqueado ? 'bloqueado' : estado.falando ? 'falando' : 'espera';
+}
+
+function statusTexto() {
+  const memoria = navigator.deviceMemory ? `${navigator.deviceMemory} GB` : 'não informada';
+  return `Conexão ${navigator.onLine ? 'ativa' : 'indisponível'}. Memória ${memoria}. Núcleos ${navigator.hardwareConcurrency || 'não informados'}.`;
+}
+
+async function conversar(mensagem) {
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mensagem }) });
+    if (!r.ok) throw new Error(String(r.status));
+    const j = await r.json();
+    return String(j.resposta || 'Sem resposta.');
+  } catch (_) {
+    return 'O módulo de conversa ainda não está conectado. Hora, data, música, status e sentinela já funcionam.';
+  }
+}
+
+if ('speechSynthesis' in window) {
+  const carregarVozes = () => { vozes = speechSynthesis.getVoices(); };
+  carregarVozes();
+  speechSynthesis.onvoiceschanged = carregarVozes;
+}
+
+function falar(texto) {
+  return new Promise((resolver) => {
+    if (!('speechSynthesis' in window)) { resolver(); return; }
+    pausarVoz();
+    estado.falando = true;
+    atualizarEstado();
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = 'pt-BR';
+    u.rate = 1.02;
+    u.pitch = 0.95;
+    const voz = vozes.find((v) => v.lang.toLowerCase().startsWith('pt'));
+    if (voz) u.voice = voz;
+    const fim = () => {
+      estado.falando = false;
+      atualizarEstado();
+      if (!estado.bloqueado) retomarVoz();
+      resolver();
+    };
+    u.onend = fim;
+    u.onerror = fim;
+    speechSynthesis.speak(u);
+  });
+}
+
+const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function iniciarVoz() {
+  if (!Reconhecimento) { registrar('sistema', 'Reconhecimento de voz indisponível neste navegador.'); return; }
+  rec = new Reconhecimento();
+  rec.lang = 'pt-BR';
+  rec.continuous = true;
+  rec.interimResults = false;
+  rec.onresult = (e) => {
+    const texto = e.results[e.results.length - 1][0].transcript.trim();
+    if (texto) processar(texto);
+  };
+  rec.onend = () => {
+    if (!estado.pausado && !estado.bloqueado) setTimeout(() => { try { rec.start(); } catch (_) {} }, 250);
+  };
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      estado.pausado = true;
+      registrar('sistema', 'Microfone não autorizado.');
+      atualizarEstado();
+    }
+  };
+  estado.pausado = false;
+  try { rec.start(); } catch (_) {}
+  atualizarEstado();
+}
+
+function pausarVoz() {
+  estado.pausado = true;
+  try { if (rec) rec.stop(); } catch (_) {}
+}
+
+function retomarVoz() {
+  if (!rec || estado.bloqueado || !estado.ativo) return;
+  estado.pausado = false;
+  try { rec.start(); } catch (_) {}
+  atualizarEstado();
+}
+
+function tocarMusica() {
+  if (!contexto) {
+    contexto = new (window.AudioContext || window.webkitAudioContext)();
+    saidaMusica = contexto.createGain();
+    saidaMusica.gain.value = 0;
+    const filtro = contexto.createBiquadFilter();
+    filtro.type = 'lowpass';
+    filtro.frequency.value = 900;
+    analisador = contexto.createAnalyser();
+    analisador.fftSize = 256;
+    filtro.connect(saidaMusica);
+    saidaMusica.connect(analisador);
+    analisador.connect(contexto.destination);
+    const notas = [[110, 164.81, 220], [98, 146.83, 196], [87.31, 130.81, 174.61], [98, 146.83, 196]];
+    const osciladores = [0, 1, 2].map((i) => {
+      const o = contexto.createOscillator();
+      o.type = i === 1 ? 'triangle' : 'sine';
+      o.frequency.value = notas[0][i];
+      o.detune.value = (i - 1) * 6;
+      const g = contexto.createGain();
+      g.gain.value = 0.22;
+      o.connect(g);
+      g.connect(filtro);
+      o.start();
+      return o;
+    });
+    const lfo = contexto.createOscillator();
+    lfo.frequency.value = 0.12;
+    const profundidade = contexto.createGain();
+    profundidade.gain.value = 420;
+    lfo.connect(profundidade);
+    profundidade.connect(filtro.frequency);
+    lfo.start();
+    let passo = 0;
+    timerAcordes = setInterval(() => {
+      passo = (passo + 1) % notas.length;
+      const t = contexto.currentTime;
+      osciladores.forEach((o, i) => o.frequency.linearRampToValueAtTime(notas[passo][i], t + 3));
+    }, 6000);
+  }
+  contexto.resume();
+  saidaMusica.gain.cancelScheduledValues(contexto.currentTime);
+  saidaMusica.gain.linearRampToValueAtTime(0.32, contexto.currentTime + 2);
+  $('#musica').textContent = 'Tocando';
+}
+
+function pararMusica() {
+  if (!contexto) return;
+  saidaMusica.gain.cancelScheduledValues(contexto.currentTime);
+  saidaMusica.gain.linearRampToValueAtTime(0, contexto.currentTime + 1);
+  $('#musica').textContent = 'Pausada';
+}
+
+async function processar(texto) {
+  registrar('voce', texto);
+  if (estado.bloqueado) return;
+  const t = normalizar(texto);
+  let resposta = null;
+  if (/\b(modo sentinela|sentinela|bloquear)\b/.test(t)) { ativarSentinela(); return; }
+  if (/\b(silencio|pausar musica|para a musica|parar musica)\b/.test(t)) { pararMusica(); resposta = 'Música pausada.'; }
+  else if (/\b(toca|tocar|ligar|liga) (a )?musica\b|musica de fundo/.test(t)) { tocarMusica(); resposta = 'Música de fundo ativada.'; }
+  else if (/\bque horas\b|\bhoras sao\b/.test(t)) resposta = `São ${horaAgora()}.`;
+  else if (/\bque dia\b|\bqual (e a )?data\b|\bdata de hoje\b/.test(t)) resposta = `Hoje é ${dataHoje()}.`;
+  else if (/\bstatus\b/.test(t)) resposta = statusTexto();
+  if (resposta === null) resposta = await conversar(texto);
+  registrar('prometheus', resposta);
+  await falar(resposta);
+}
+
+campo.closest('form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const texto = campo.value.trim();
+  if (!texto) return;
+  campo.value = '';
+  processar(texto);
+});
+
+async function ativarSentinela() {
+  if (estado.bloqueado) return;
+  estado.bloqueado = true;
+  pausarVoz();
+  atualizarEstado();
+  sistema.inert = true;
+  sent.hidden = false;
+  document.body.classList.add('bloqueado');
+  $('#sentinelaMsg').textContent = lerADM() ? 'Verifique sua identidade ADM para desbloquear.' : 'Nenhum ADM cadastrado. Cadastre a digital ou o rosto deste dispositivo.';
+  try {
+    fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    video.srcObject = fluxo;
+    await video.play();
+    $('#camStatus').textContent = 'Câmera ativa';
+  } catch (_) {
+    $('#camStatus').textContent = 'Câmera indisponível';
+  }
+  registrar('sistema', 'Modo sentinela ativo.');
+}
+
+function liberar() {
+  estado.bloqueado = false;
+  sent.hidden = true;
+  sistema.inert = false;
+  document.body.classList.remove('bloqueado');
+  if (fluxo) { fluxo.getTracks().forEach((t) => t.stop()); fluxo = null; }
+  video.srcObject = null;
+  registrar('sistema', 'Acesso ADM confirmado.');
+  retomarVoz();
+  atualizarEstado();
+}
+
+async function verificarADM() {
+  const adm = lerADM();
+  if (!adm) { await cadastrarADM(); return; }
+  try {
+    const r = await navigator.credentials.get({
+      publicKey: {
+        challenge: aleatorio(32),
+        allowCredentials: [{ type: 'public-key', id: deB64(adm.id) }],
+        userVerification: 'required',
+        timeout: 60000
+      }
+    });
+    if (r) liberar();
+  } catch (_) {
+    $('#sentinelaMsg').textContent = 'Verificação não concluída. Tente novamente.';
+  }
+}
+
+async function cadastrarADM() {
+  try {
+    const c = await navigator.credentials.create({
+      publicKey: {
+        challenge: aleatorio(32),
+        rp: { name: 'PROMETHEUS' },
+        user: { id: aleatorio(16), name: 'adm', displayName: 'ADM' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+        timeout: 60000
+      }
+    });
+    const salvo = salvarADM({ id: b64(c.rawId), criado: new Date().toISOString() });
+    $('#sentinelaMsg').textContent = salvo ? 'ADM cadastrado. Verifique para desbloquear.' : 'ADM cadastrado, mas o armazenamento local está bloqueado.';
+  } catch (_) {
+    $('#sentinelaMsg').textContent = 'Cadastro não concluído neste dispositivo.';
+  }
+}
+
+$('#verificar').addEventListener('click', verificarADM);
+$('#cadastrar').addEventListener('click', cadastrarADM);
+
+function iniciar() {
+  if (estado.ativo) return;
+  estado.ativo = true;
+  $('#iniciar').hidden = true;
+  iniciarVoz();
+  tocarMusica();
+  falar('Sistema online. Estou ouvindo.');
+  registrar('sistema', 'Voz e música de fundo ativas.');
+}
+$('#iniciar').addEventListener('click', iniciar);
+
+addEventListener('keydown', (e) => {
+  if (estado.bloqueado && !sent.contains(e.target)) e.stopPropagation();
+}, true);
+
+const relogio = () => {
+  $('#relogio').textContent = horaAgora();
+  $('#data').textContent = dataHoje();
+};
+relogio();
+setInterval(relogio, 1000);
+
+const atualizarRede = () => { $('#online').textContent = navigator.onLine ? 'Ativa' : 'Indisponível'; };
+atualizarRede();
+addEventListener('online', atualizarRede);
+addEventListener('offline', atualizarRede);
+
+if (navigator.getBattery) {
+  navigator.getBattery().then((b) => {
+    const atualizar = () => { $('#bateria').textContent = Math.round(b.level * 100) + '%' + (b.charging ? ' carregando' : ''); };
+    atualizar();
+    b.addEventListener('levelchange', atualizar);
+    b.addEventListener('chargingchange', atualizar);
+  }).catch(() => {});
+}
+$('#memoria').textContent = navigator.deviceMemory ? navigator.deviceMemory + ' GB' : 'Não informada';
+$('#nucleos').textContent = navigator.hardwareConcurrency || 'Não informados';
+const atualizarTela = () => { $('#tela').textContent = innerWidth + ' × ' + innerHeight; };
+atualizarTela();
+addEventListener('resize', atualizarTela);
+
+const orbe = $('#orbe');
+const cx = orbe.getContext('2d');
+const ajustarOrbe = () => {
+  const r = orbe.getBoundingClientRect();
+  const d = Math.min(devicePixelRatio || 1, 2);
+  orbe.width = r.width * d;
+  orbe.height = r.height * d;
+  cx.setTransform(d, 0, 0, d, 0, 0);
+};
+ajustarOrbe();
+addEventListener('resize', ajustarOrbe);
+
+function quadro(ts) {
+  const w = orbe.clientWidth;
+  const h = orbe.clientHeight;
+  const c = w / 2;
+  const m = h / 2;
+  const base = Math.min(w, h) * 0.24;
+  let nivel = 0;
+  if (analisador) {
+    analisador.getByteFrequencyData(dadosFrequencia);
+    let soma = 0;
+    for (let i = 0; i < dadosFrequencia.length; i++) soma += dadosFrequencia[i];
+    nivel = soma / dadosFrequencia.length / 255;
+  }
+  if (estado.falando) nivel = Math.max(nivel, 0.35 + 0.25 * Math.sin(ts / 120));
+  cx.clearRect(0, 0, w, h);
+  const cor = estado.bloqueado ? '255,93,108' : '95,243,255';
+  for (let k = 0; k < 4; k++) {
+    cx.beginPath();
+    const r = base * (1 + k * 0.22) + nivel * 40 * (k + 1) / 4;
+    const sentido = k % 2 ? -1 : 1;
+    for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.05) {
+      const off = Math.sin(a * (3 + k) + ts * 0.0006 * sentido * (k + 1)) * 6 * (0.5 + nivel);
+      const x = c + (r + off) * Math.cos(a);
+      const y = m + (r + off) * Math.sin(a);
+      if (a === 0) cx.moveTo(x, y); else cx.lineTo(x, y);
+    }
+    cx.closePath();
+    cx.strokeStyle = `rgba(${cor},${0.8 - k * 0.15})`;
+    cx.lineWidth = 1.4;
+    cx.stroke();
+  }
+  cx.beginPath();
+  cx.arc(c, m, base * 0.45, 0, Math.PI * 2);
+  cx.fillStyle = `rgba(${cor},${0.08 + nivel * 0.25})`;
+  cx.fill();
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+
+atualizarEstado();
+})();
+</script>
+</body>
+</html>
